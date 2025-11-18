@@ -1,0 +1,97 @@
+name: Test Instagram Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_mode:
+        description: 'Test mode (status-only or full-worker)'
+        required: true
+        default: 'status-only'
+        type: choice
+        options:
+        - status-only
+        - full-worker
+
+jobs:
+  test-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    
+    steps:
+      - name: Test Worker System
+        run: |
+          echo "🧪 Testing Instagram worker system..."
+          echo "Mode: ${{ github.event.inputs.test_mode }}"
+          
+          if [ "${{ github.event.inputs.test_mode }}" = "status-only" ]; then
+            echo "📊 Checking status only..."
+            
+            response=$(curl -s -w "%{http_code}" -X GET \
+              "${{ secrets.SITE_URL }}/api/instagram/status" \
+              -H "Authorization: Bearer ${{ secrets.WORKER_SECRET }}" \
+              -o test-response.json)
+            
+            echo "📊 Status Response Code: $response"
+            echo "📄 Status Response:"
+            cat test-response.json
+            
+            if [ "$response" -eq 200 ]; then
+              echo "✅ Status endpoint working correctly"
+            else
+              echo "❌ Status endpoint failed"
+              exit 1
+            fi
+            
+          else
+            echo "🔧 Testing full worker..."
+            
+            # First check status
+            echo "📊 Checking current status..."
+            curl -s -X GET \
+              "${{ secrets.SITE_URL }}/api/instagram/status" \
+              -H "Authorization: Bearer ${{ secrets.WORKER_SECRET }}" \
+              -o status-before.json
+            
+            echo "Status before worker run:"
+            cat status-before.json
+            
+            # Run worker
+            echo "🚀 Running worker..."
+            worker_response=$(curl -s -w "%{http_code}" -X POST \
+              "${{ secrets.SITE_URL }}/api/instagram/worker" \
+              -H "Authorization: Bearer ${{ secrets.WORKER_SECRET }}" \
+              -o worker-response.json)
+            
+            echo "🔧 Worker Response Code: $worker_response"
+            echo "📄 Worker Response:"
+            cat worker-response.json
+            
+            # Check status after
+            echo "📊 Checking status after worker run..."
+            curl -s -X GET \
+              "${{ secrets.SITE_URL }}/api/instagram/status" \
+              -H "Authorization: Bearer ${{ secrets.WORKER_SECRET }}" \
+              -o status-after.json
+            
+            echo "Status after worker run:"
+            cat status-after.json
+            
+            if [ "$worker_response" -eq 200 ]; then
+              echo "✅ Worker completed successfully"
+            else
+              echo "❌ Worker failed"
+              exit 1
+            fi
+          fi
+
+      - name: Upload Test Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ github.event.inputs.test_mode }}-${{ github.run_number }}
+          path: |
+            test-response.json
+            status-before.json
+            worker-response.json
+            status-after.json
+          retention-days: 30

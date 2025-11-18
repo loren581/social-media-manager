@@ -1,0 +1,63 @@
+name: Monitor Instagram Posts
+
+on:
+  schedule:
+    # Run once daily for monitoring
+    - cron: '15 3 * * *'
+  workflow_dispatch:
+    # Allow manual triggering
+
+jobs:
+  monitor-posts:
+    if: false # TEMPORARILY DISABLED
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    
+    steps:
+      - name: Check Post Status
+        run: |
+          echo "📊 Monitoring Instagram post queue..."
+          
+          # Check if there are any posts in queue
+          response=$(curl -s -w "%{http_code}" -X GET \
+            "${{ secrets.SITE_URL }}/api/instagram/status" \
+            -H "Authorization: Bearer ${{ secrets.WORKER_SECRET }}" \
+            -o status.json)
+          
+          echo "📊 Status Check Response Code: $response"
+          echo "📄 Queue Status:"
+          cat status.json
+          
+          # If there are queued posts that should have been processed, trigger worker
+          if [ "$response" -eq 200 ]; then
+            echo "✅ Status check successful"
+            
+            # Check if we need to trigger worker for overdue posts
+            overdue=$(cat status.json | grep -o '"overdue":[0-9]*' | cut -d':' -f2 || echo "0")
+            
+            if [ "$overdue" -gt 0 ]; then
+              echo "⚠️  Found $overdue overdue posts, triggering worker..."
+              
+              worker_response=$(curl -s -w "%{http_code}" -X POST \
+                "${{ secrets.SITE_URL }}/api/instagram/worker" \
+                -H "Authorization: Bearer ${{ secrets.WORKER_SECRET }}" \
+                -o worker.json)
+              
+              echo "🔧 Worker Response Code: $worker_response"
+              cat worker.json
+            else
+              echo "✅ No overdue posts found"
+            fi
+          else
+            echo "❌ Status check failed"
+          fi
+
+      - name: Upload Monitoring Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: monitoring-logs-${{ github.run_number }}
+          path: |
+            status.json
+            worker.json
+          retention-days: 7

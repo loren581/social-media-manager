@@ -1,0 +1,44 @@
+name: Process Scheduled Instagram Posts
+
+on:
+  schedule:
+    # Run at 1 minute past the hour and 31 minutes past the hour
+    - cron: '1,31 * * * *'
+  workflow_dispatch:
+    # Allow manual triggering for testing
+
+jobs:
+  process-scheduled-posts:
+    if: false # TEMPORARILY DISABLED
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    
+    steps:
+      - name: Process Scheduled Posts
+        run: |
+          echo "🚀 Processing scheduled Instagram posts..."
+          
+          response=$(curl -s -w "%{http_code}" -X POST \
+            "${{ secrets.SITE_URL }}/api/instagram/worker" \
+            -H "Authorization: Bearer ${{ secrets.WORKER_SECRET }}" \
+            -H "Content-Type: application/json" \
+            -o response.json)
+          
+          echo "📊 Response Code: $response"
+          echo "📄 Response Body:"
+          cat response.json
+          
+          if [ "$response" -eq 200 ]; then
+            echo "✅ Successfully processed scheduled posts"
+          else
+            echo "❌ Failed to process scheduled posts"
+            exit 1
+          fi
+
+      - name: Upload Response Log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worker-response-${{ github.run_number }}
+          path: response.json
+          retention-days: 7
